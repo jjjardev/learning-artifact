@@ -2,51 +2,61 @@
 
 [![skills.sh](https://skills.sh/b/jjjardev/learning-artifact)](https://skills.sh/jjjardev/learning-artifact)
 
-Learning Artifact is an Agent Skill that diagnoses what a learner actually knows, teaches only the gaps, reviews them on a forgetting schedule computed per gap, then tests understanding with applied problems and a Feynman essay scored on a five-axis rubric.
+Learning Artifact is a standalone Agent Skill that diagnoses what a learner actually knows, teaches only the gaps one session at a time, confirms mastery after a delay, reviews gaps on a per-gap schedule with explicit due dates, then tests with novel problems and a structured explanation. It is deliberately strict: same-day success is provisional, and the word "mastered" is earned at the *next* session, not the same one.
 
-Built for opencode and pi first. Works in any host that implements the [Agent Skills specification](https://agentskills.io/specification).
+Built for opencode and pi first. Works in any host that implements the [Agent Skills specification](https://agentskills.io/specification). No dependencies.
 
-## What it does
+## How a session works (v3)
 
-1. **Interview.** Adaptive multiple-choice rounds map goals, knowledge, constraints, and confirmed gaps. No expert defaults, so the diagnosis cannot be led.
-2. **Teach.** Micro-lessons only for shaky and unknown sub-topics, each gated by free recall and a teach-back. Socratic probes are capped at two, never carry the answer, and never run where the process is measuring. Lessons may assign experiments: small scripts or builds the learner runs and shows back.
-3. **Review.** Every session opens with review scheduled by a memory model. Each gap carries difficulty and stability; it comes due when its recall odds drop below 90 percent, and every review answer updates the schedule.
-4. **Test.** Applied or academic problems plus a 400 to 800 word essay, scored 1 to 10 on accuracy, completeness, reasoning, application, and clarity. Pass requires 7 or higher on every axis.
-5. **Report.** Final status, evidence quotes, remaining gaps, and next steps with a review forecast from the memory model. Honest by design: no grade inflation, no progress flattery.
+1. **Diagnose (≤20 questions).** Four goal/constraint items (persisted), then 12–18 adaptive two-tier items (answer + reason + confidence) plus a few generation probes. No expert defaults. A lucky guess never waives a prerequisite: diagnosis-only knowledge stays `provisional/inferred` until spot-checked.
+2. **Teach one gap per session** (~45 min default, your stated minutes): delayed recall of last session's gap → due review (max 3) → attempt → short lesson → faded practice → free recall → production/experiment → teach-back gate (parked after 2 failed cycles, never an infinite loop).
+3. **Confirm later.** Teach-back pass = `provisional`. Next session's closed-book delayed recall = `mastered`. Review grades (0–3) grow/shrink each gap's interval `S`; a miss on a mature gap shrinks it (`×0.2`) instead of resetting it to 1 day.
+4. **Test.** Blueprint key written *before* answers are read; ≥1 unseen task per core gap; structured explanation (250–400 words or segmented teach-back, assembled from your own teach-backs — no cold 800-word essay). Pass is compensatory with critical floors (Accuracy and Reasoning ≥ 7, mean ≥ 7, nothing scored below 5), provisional same-day and confirmed by a short unseen probe at +7 days. Retests are targeted at failed gaps only.
 
-In an AI harness with file access, the skill builds a `learning-space/` folder before Phase 1 and keeps it current:
+Experiments are evidence, on a ladder: a correct output alone proves nothing (L1); a correct prediction before running is weak (L2); you changing one variable correctly, or breaking and fixing it (L3), can move a gap to provisional; explaining an anomaly (L4) is mastery-grade. Works for non-coding topics (compare-two-drafts, counterexample hunts, predict-then-simulate) and in plain chat.
+
+## What's new in v3
+
+- One-gap, time-boxed sessions instead of unbounded 3–5-lesson sittings; first teaching payoff by question ~20, not 65.
+- Delayed confirmation before "mastered" — the core fix: same-day performance no longer masquerades as learning.
+- Scheduler repaired: explicit `next_due` dates, four recall grades, bounded growth, post-lapse stability that keeps history, due-only serving with a backlog pause, and graduation (mastered gaps archive instead of clogging review forever). The old `D` parameter, which never actually affected scheduling, is gone.
+- Probes never happen during measurement — they come after a frozen verdict, max 2, logged verbatim. (v2 contradicted its own rule here; v3 doesn't.)
+- STATE v3: ISO date (no more "how many days passed?" per gap), persisted constraints, an invariant checksum line — a corrupted paste-back is flagged `STATE UNCERTAIN` instead of silently taught from.
+- One topic per folder: `learning-space/<topic-slug>/…`, with `gap-map.md` canonical and `STATE.md` generated from it.
+- Single source of truth: `prompts/learning-artifact.md` is **generated** from `SKILL.md` by `scripts/build_prompt.py` (`--check` fails if they drift). Never edit the prompt copy by hand.
+- Honest plain-chat parity: without files you lose the anti-scroll answer files and file-cited experiment evidence (assistance is declared, honor-based in both modes). The skill no longer claims otherwise.
+
+## Artifacts (harness mode)
 
 ```text
 learning-space/
-├── STATE.md      the LEARNER STATE block, rewritten every session
-├── gap-map.md    sub-topic statuses plus per-gap memory state (D, S, last reviewed)
-├── log.md        append-only session log: checks, scores, misconceptions, re-teaches
-├── answers/      one file per session: questions plus the learner's ANSWERS: blocks
-├── experiments/  code and activities the lessons assign, plus their results
-└── reports/      one learning report per completed run
+└── <topic-slug>/
+    ├── STATE.md      generated from gap-map.md, rewritten at session end
+    ├── gap-map.md    canonical ordered gap list with S / next_due / lapses
+    ├── log.md        append-only: verdicts, scores, misconceptions, metrics
+    ├── answers/      session-NN.md (+ retry suffixes), test.md drafts
+    ├── experiments/  <gap-id>-<slug>.md evidence files
+    └── reports/      <topic>-report-<YYYY-MM-DD>.md (full or session report)
 ```
 
-File access is optional: without it the same process runs in plain chat, the transcript is the store, and the printed `LEARNER STATE` block is the resume payload.
+Plain-chat mode: the printed `LEARNER STATE` block is the resume payload. Save it as `learning-<topic>-state.txt`.
 
-## What's new in v2
+### Resume addendum (plain chat, fresh chat)
 
-- Review is scheduled by a per-gap memory model (difficulty, stability, retrievability) instead of oldest-first.
-- Session questions land in one answer file per session under `answers/`, filled in from memory and checked from the file. Failed checks produce a follow-up file, never an overwrite.
-- Lessons can assign experiments that live in `experiments/`; a working experiment is evidence of mastery and can flip a shaky gap.
-- Probing is scoped and capped: two probes maximum, then the direct re-teach, and never during review checks or the test.
-- Transcript hygiene rules fold finished lessons into log lines so long runs stay compact without losing evidence.
+Paste your saved STATE block, then today's date:
+
+```text
+=== learning-artifact STATE v3 ===
+<your saved block>
+today: <YYYY-MM-DD>
+continue
+```
+
+If you didn't save the block: paste whatever STATE you have — the skill will flag mismatches instead of inventing missing gaps or dates.
 
 ## Install
 
-The skills CLI requires Node.js 22.20 or later.
-
-Install the skill with the skills CLI:
-
-```bash
-npx skills add jjjardev/learning-artifact
-```
-
-Install it globally:
+The skills CLI requires Node.js 22.20 or later. Install it globally:
 
 ```bash
 npx skills add jjjardev/learning-artifact -g
@@ -58,6 +68,8 @@ Manual install for opencode or pi:
 mkdir -p .agents/skills
 git clone https://github.com/jjjardev/learning-artifact /tmp/learning-artifact
 cp -R /tmp/learning-artifact/.agents/skills/learning-artifact .agents/skills/
+# plain-chat prompt (regenerate after any SKILL.md edit):
+python3 /tmp/learning-artifact/scripts/build_prompt.py --check
 ```
 
 Both opencode and pi discover project skills under `.agents/skills/`.
@@ -76,26 +88,23 @@ Or invoke it directly:
 /skill:learning-artifact
 ```
 
-The optional `SEED:` line works in plain chat:
-
-```text
-SEED: linear algebra for graphics programming
-```
-
-In harness mode, each session's questions land in one file under `learning-space/answers/`: fill in the `ANSWERS:` blocks from memory, without scrolling back to the lesson text, and the skill checks the file. A failed check produces a follow-up file (`session-01b.md`), never an overwrite.
-
-Resume by pasting a `LEARNER STATE` block, pointing at an existing `learning-space/` folder, or starting a fresh session in the same project. On resume, answer the days-elapsed question so the review schedule stays anchored.
+In harness mode each session's questions land in `answers/session-NN.md`, filled in from memory and checked from the file; failed checks produce a follow-up file (`session-01b.md`), never an overwrite. Resume by pointing at the topic folder, or pasting STATE + today's date in a fresh chat.
 
 ## Plain-chat prompt
 
-For a chat interface without skill support, paste [`prompts/learning-artifact.md`](prompts/learning-artifact.md) as the first message and add a `SEED:` line. File access is optional.
+For a chat interface without skill support, paste [`prompts/learning-artifact.md`](prompts/learning-artifact.md) as your first message and end it with `SEED: <goal>`. Regenerate it after editing the skill: `python3 scripts/build_prompt.py`.
 
 ## Repository layout
 
 ```text
-.agents/skills/learning-artifact/SKILL.md   the Agent Skill
-prompts/learning-artifact.md                the portable plain-chat prompt
+.agents/skills/learning-artifact/SKILL.md   the Agent Skill (canonical source)
+prompts/learning-artifact.md                plain-chat prompt (GENERATED — do not edit)
+scripts/build_prompt.py                     prompt generator + drift check (--check)
+tests/fake-learners.md                      manual regression pack (3 scripted learners)
+README.md                                   this file
 ```
+
+After any `SKILL.md` edit: run `python3 scripts/build_prompt.py`, then work through `tests/fake-learners.md`.
 
 ## Compatibility
 
